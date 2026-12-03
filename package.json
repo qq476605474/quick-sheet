@@ -1,0 +1,45 @@
+{
+  "name": "quick-sheet",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "QuickSheet / 轻表 — 轻量 Excel 查看与简单编辑桌面工具",
+  "author": "qq476605474 <476605474@qq.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/qq476605474/quick-sheet.git"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2",
+    "@tauri-apps/plugin-opener": "^2",
+    "@tauri-apps/plugin-store": "^2",
+    "exceljs": "^4.4.0",
+    "jspreadsheet-ce": "^5.0.4",
+    "jsuites": "^5.12.0",
+    "naive-ui": "^2.45.0",
+    "pinia": "^2.3.1",
+    "vue": "^3.5.13",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/node": "^22.10.0",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "iconv-lite": "^0.6.3",
+    "jszip": "^3.10.1",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8",
+    "vue-tsc": "^2.2.0"
+  }
+}

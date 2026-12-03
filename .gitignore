@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+.tmp
+src-tauri/target
+fixtures/*.xlsx
+fixtures/*.xls
+fixtures/*.csv
+fixtures/*.tsv

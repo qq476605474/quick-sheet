@@ -1,0 +1,75 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "QuickSheet",
+  "version": "1.0.0",
+  "identifier": "com.zjf.app.tools.quicksheet",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "轻表 QuickSheet",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 640,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "qq476605474",
+    "copyright": "Copyright © 2026 qq476605474",
+    "category": "Productivity",
+    "homepage": "https://github.com/qq476605474/quick-sheet",
+    "shortDescription": "轻量 Excel 查看与简单编辑桌面工具",
+    "longDescription": "QuickSheet / 轻表：打开 xlsx / xls / csv / tsv，快速查看和简单编辑，支持常用格式、公式、排序筛选（仅视图）与安全保存。",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["xlsx"],
+        "name": "Excel Workbook",
+        "description": "Excel 工作簿",
+        "role": "Editor",
+        "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      },
+      {
+        "ext": ["xls"],
+        "name": "Excel 97-2003 Workbook",
+        "description": "Excel 97-2003 工作簿",
+        "role": "Editor",
+        "mimeType": "application/vnd.ms-excel"
+      },
+      {
+        "ext": ["csv"],
+        "name": "CSV Document",
+        "description": "逗号分隔值文件",
+        "role": "Editor",
+        "mimeType": "text/csv"
+      },
+      {
+        "ext": ["tsv"],
+        "name": "TSV Document",
+        "description": "制表符分隔值文件",
+        "role": "Editor",
+        "mimeType": "text/tab-separated-values"
+      }
+    ]
+  }
+}

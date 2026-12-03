@@ -1,0 +1,30 @@
+[package]
+name = "quick-sheet"
+version = "1.0.0"
+description = "QuickSheet / 轻表 — 轻量 Excel 查看与简单编辑工具"
+authors = ["qq476605474"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "quick_sheet_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-store = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = "2"
+encoding_rs = "0.8"
+percent-encoding = "2"
+sha2 = "0.10"
+rand = "0.8"
+base64 = "0.22"

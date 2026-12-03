@@ -1,0 +1,105 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            platform: macos-latest
+            bundles: app,dmg
+          - name: Windows (x64)
+            platform: windows-latest
+            bundles: nsis
+          - name: Linux (x64)
+            platform: ubuntu-22.04
+            bundles: deb,appimage
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libfuse2
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build bundles (branch / pull request)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: npm run tauri build -- --bundles ${{ matrix.bundles }}
+
+      - name: Build and draft release (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'QuickSheet v__VERSION__'
+          releaseBody: |
+            QuickSheet / 轻表 v__VERSION__
+
+            三端安装包：
+
+            - macOS（Apple Silicon）：`.dmg`
+            - Windows（x64）：`.exe`（NSIS 安装包）
+            - Linux（x64）：`.deb` / `.AppImage`
+
+            说明：
+
+            - macOS 包未签名，首次打开需右键「打开」。
+            - `.xls` 只读原文件，保存时另存为 `.xlsx`。
+            - 排序 / 筛选只影响查看，永不写回文件。
+          releaseDraft: true
+          prerelease: false
+          args: --bundles ${{ matrix.bundles }}
+
+      - name: Upload bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: quicksheet-${{ matrix.platform }}
+          path: src-tauri/target/release/bundle/**
+          if-no-files-found: error
