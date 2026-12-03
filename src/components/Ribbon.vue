@@ -3,7 +3,6 @@ import { computed, ref } from 'vue';
 import { NButton, NDropdown, NPopover, NSelect, useMessage, type DropdownOption } from 'naive-ui';
 import { useAppStore } from '../stores/app';
 import { NUMBER_FORMAT_PRESETS, formatDisplayName } from '../lib/format/formatPresets';
-import { fileNameOf } from '../lib/utils';
 
 const emit = defineEmits<{
   (event: 'new'): void;
@@ -49,7 +48,14 @@ const FILE_OPTIONS = computed<DropdownOption[]>(() => {
       label: '最近打开',
       key: 'recent',
       disabled: recent.length === 0,
-      children: recent.map((path) => ({ label: fileNameOf(path), key: `recent:${path}` })),
+      children: recent.map((path) => ({
+        label: path,
+        key: `recent:${path}`,
+        props: {
+          title: path,
+          style: 'max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;',
+        },
+      })),
     },
     { type: 'divider', key: 'd0' },
     { label: '保存', key: 'save', disabled: !canEdit.value || store.saving },

@@ -35,6 +35,13 @@ let outsideCols = 0;
 let renderedExtraCols = 0;
 let markScheduled = false;
 let scrollEl: HTMLElement | null = null;
+let lazyScrollEnabled = false;
+let lazyScrollState: {
+  first: number;
+  last: number;
+  atTop: boolean;
+  atBottom: boolean;
+} | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let resizeTimer = 0;
 let lastViewportWidth = 0;
@@ -92,8 +99,41 @@ function normalizeStyles(styles: Record<string, string>): Record<string, string>
 }
 
 function detachScroll(): void {
-  scrollEl?.removeEventListener('scroll', scheduleMarkOutside);
+  scrollEl?.removeEventListener('scroll', handleContentScroll);
   scrollEl = null;
+  lazyScrollEnabled = false;
+  lazyScrollState = null;
+}
+
+/**
+ * jss 的懒加载窗口始终只有 100 行：滚到底部时补 30 行、顶部时补 30 行。
+ * 但它在拼接窗口后会把 scrollTop 直接减/加一屏，造成“滚到底继续往下就跳回上面”的现象。
+ * 这里记录滚动前是否在边界、窗口首尾行号；检测到窗口向前/向后扩展后，把滚动位置重新钉在边界，
+ * 让懒加载表现成连续的滚动。
+ */
+function handleContentScroll(): void {
+  scheduleMarkOutside();
+  if (!lazyScrollEnabled || !scrollEl) return;
+  const tbody = hostRef.value?.querySelector('.jss_content tbody');
+  const rows = tbody?.children;
+  if (!rows?.length) return;
+  const first = Number((rows[0] as HTMLElement).dataset.y);
+  const last = Number((rows[rows.length - 1] as HTMLElement).dataset.y);
+  if (!Number.isFinite(first) || !Number.isFinite(last)) return;
+  const maxTop = scrollEl.scrollHeight - scrollEl.clientHeight;
+  const prev = lazyScrollState;
+  if (prev && prev.atBottom && last > prev.last) {
+    if (scrollEl.scrollTop < maxTop - 2) scrollEl.scrollTop = maxTop;
+  } else if (prev && prev.atTop && first < prev.first) {
+    if (scrollEl.scrollTop > 2) scrollEl.scrollTop = 0;
+  }
+  const top = scrollEl.scrollTop;
+  lazyScrollState = {
+    first,
+    last,
+    atTop: top <= 2,
+    atBottom: top >= maxTop - 2,
+  };
 }
 
 function destroyGrid(): void {
@@ -1038,9 +1078,12 @@ function rebuild(): void {
       rebuilding = false;
     }
   }, 0);
-  // jss 懒加载只渲染可视区域，滚动后补标记超出使用区域的暗色单元格
+  // jss 懒加载只渲染可视区域，滚动后补标记超出使用区域的暗色单元格；
+  // 同时修正懒加载窗口切换时的滚动位置跳变
   scrollEl = element.querySelector<HTMLElement>('.jss_content');
-  scrollEl?.addEventListener('scroll', scheduleMarkOutside, { passive: true });
+  lazyScrollEnabled = view.rows > 100;
+  lazyScrollState = null;
+  scrollEl?.addEventListener('scroll', handleContentScroll, { passive: true });
   scheduleMarkOutside();
 }
 
