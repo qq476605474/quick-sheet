@@ -1,24 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NModal, NTag } from 'naive-ui';
+import { NButton, NModal, NTag, useMessage } from 'naive-ui';
 import { appVersion, isTauri, openExternal } from '../lib/bridge';
 import { useUpdater } from '../lib/updater';
 
 const props = defineProps<{ show: boolean }>();
 const emit = defineEmits<{ 'update:show': [value: boolean] }>();
 
+const message = useMessage();
 const version = ref(__APP_VERSION__);
 const updater = useUpdater();
 const updatePhase = updater.phase;
 const latest = updater.available;
-const ignoredVersion = updater.ignoredVersion;
 const checkingUpdates = updater.checking;
 
-const checkError = computed(() =>
-  updater.lastCheckManual.value && updatePhase.value === 'error' ? updater.error.value : '',
-);
-const ignoredLatest = computed(
-  () => !!latest.value && ignoredVersion.value === latest.value.version,
+const updateFailed = computed(
+  () => updater.lastCheckManual.value && updatePhase.value === 'error',
 );
 
 watch(
@@ -32,15 +29,16 @@ watch(
     } catch {
       // 保留构建时的版本号
     }
+    // 打开关于时静默检查：不弹提示窗，只决定版本号后面显示「检查更新」还是「立即更新」
+    void updater.aboutCheck();
   },
 );
 
 async function checkUpdates(): Promise<void> {
   const found = await updater.manualCheck();
-  if (found) {
-    // 手动检查发现新版：收起关于，交给全局更新提示窗
-    emit('update:show', false);
-  }
+  if (found) return;
+  if (updateFailed.value) message.error(`检查失败：${updater.error.value}`);
+  else if (updater.phase.value === 'up-to-date') message.success('已是最新版本');
 }
 
 function showUpdate(): void {
@@ -80,40 +78,48 @@ const BILIBILI = 'https://space.bilibili.com/29222259';
       class="dialog-body"
       :style="{ maxHeight: 'min(62vh, 560px)', overflowY: 'auto', paddingRight: '6px' }"
     >
-      <div style="display: flex; align-items: center; gap: 10px">
-        <span style="font-size: 17px; font-weight: 600">轻表 QuickSheet</span>
+      <div class="about-title-row">
+        <span class="about-title">轻表 QuickSheet</span>
         <n-tag size="small" :bordered="false">v{{ version }}</n-tag>
+        <n-button
+          v-if="!latest"
+          size="tiny"
+          quaternary
+          circle
+          :loading="checkingUpdates"
+          title="检查更新"
+          aria-label="检查更新"
+          @click="checkUpdates"
+        >
+          <template #icon>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path
+                d="M13.2 8A5.2 5.2 0 1 1 8 2.8c1.5 0 2.9.64 3.86 1.66"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+              />
+              <path
+                d="M12.2 2.2v2.6h-2.6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </template>
+        </n-button>
+        <n-button v-else size="tiny" type="primary" secondary @click="showUpdate">
+          立即更新
+        </n-button>
       </div>
       <div class="dialog-note">
         这是一款轻量表格工具，用于表格的简单查看与编辑。可以打开常见的表格文件，
         完成日常的浏览、查找、修改内容、常用格式与简单公式等操作；
         如果需要图表、透视表、宏、条件格式等更复杂的高级功能，请使用 Excel。
       </div>
-
-      <section>
-        <h3 class="start-section__title">版本与更新</h3>
-        <div class="about-update-row">
-          <span>当前版本 <strong>v{{ version }}</strong></span>
-          <n-button size="small" :loading="checkingUpdates" @click="checkUpdates">
-            检查更新
-          </n-button>
-        </div>
-        <div v-if="updatePhase === 'up-to-date'" class="about-update-status">
-          已是最新版本。
-        </div>
-        <div v-else-if="latest && updatePhase === 'available'" class="about-update-status">
-          发现新版本 <strong>v{{ latest.version }}</strong>。
-          <span v-if="ignoredLatest" style="color: #b45309">（已忽略此版本，仍可手动更新）</span>
-          <n-button size="tiny" type="primary" secondary style="margin-left: 8px" @click="showUpdate">
-            查看更新
-          </n-button>
-        </div>
-        <div v-if="checkError" class="about-update-error">检查失败：{{ checkError }}</div>
-        <div class="dialog-note">
-          应用启动后会自动在后台检查新版本；有更新时会提示，但不会强制安装。
-          选择「忽略当前版本」后，同一版本不再自动提醒；发布更新的版本后会再次提醒，也可以随时在这里手动检查。
-        </div>
-      </section>
 
       <section>
         <h3 class="start-section__title">支持的文件格式</h3>
@@ -202,24 +208,13 @@ const BILIBILI = 'https://space.bilibili.com/29222259';
 </template>
 
 <style scoped>
-.about-update-row {
+.about-title-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  background: #f9fafb;
+  gap: 10px;
 }
-.about-update-status {
-  margin-top: 8px;
-  color: #374151;
-  font-size: 12.5px;
-}
-.about-update-error {
-  margin-top: 8px;
-  color: #b91c1c;
-  font-size: 12.5px;
+.about-title {
+  font-size: 17px;
+  font-weight: 600;
 }
 </style>

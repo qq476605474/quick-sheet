@@ -58,7 +58,17 @@ const progressPercent = computed(() => {
 });
 
 function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  const raw = err instanceof Error ? err.message : String(err);
+  // 网络不可达、DNS 失败、Release 尚未发布或资产缺失时，插件都会给出偏技术的错误。
+  // 用户只需要知道「暂时查不到更新」以及可以去哪手动下载。
+  if (
+    /valid release JSON|error sending request|failed to lookup|dns|tcp connect|connection|timed out|timeout|network|status code|HTTP \d{3}/i.test(
+      raw,
+    )
+  ) {
+    return '暂时无法获取更新信息，可能是网络无法访问 GitHub。请检查网络后重试，或到发布页手动下载安装包。';
+  }
+  return raw;
 }
 
 async function releaseCurrentUpdate(): Promise<void> {
@@ -72,13 +82,13 @@ async function releaseCurrentUpdate(): Promise<void> {
   }
 }
 
-async function runCheck(manual: boolean): Promise<boolean> {
+async function runCheck(manual: boolean, showPrompt: boolean): Promise<boolean> {
   if (phase.value === 'downloading' || phase.value === 'installing' || phase.value === 'ready') {
     return false;
   }
   if (pendingCheck) {
     const found = await pendingCheck;
-    if (manual && found && available.value) promptVisible.value = true;
+    if (showPrompt && found && available.value) promptVisible.value = true;
     return found;
   }
 
@@ -114,7 +124,8 @@ async function runCheck(manual: boolean): Promise<boolean> {
 
       const ignored = loadIgnoredVersion();
       ignoredVersion.value = ignored;
-      if (manual || shouldAutoPrompt(found.version, ignored)) {
+      // showPrompt=false 时只更新状态（关于弹窗据此显示按钮），不弹提示窗
+      if (showPrompt && shouldAutoPrompt(found.version, ignored)) {
         promptVisible.value = true;
       }
       return true;
@@ -136,13 +147,18 @@ export async function autoCheckForUpdates(): Promise<void> {
   if (autoCheckStarted) return;
   autoCheckStarted = true;
   if (!isTauri()) return;
-  await runCheck(false);
+  await runCheck(false, true);
 }
 
-/** 关于弹窗里的手动检查。返回是否发现新版本。 */
+/** 关于弹窗里的手动检查：只更新状态，不弹提示窗。返回是否发现新版本。 */
 export async function manualCheckForUpdates(): Promise<boolean> {
   lastCheckManual.value = true;
-  return runCheck(true);
+  return runCheck(true, false);
+}
+
+/** 打开关于弹窗时的静默检查：发现新版本只让按钮变成「立即更新」。 */
+export async function aboutCheckForUpdates(): Promise<boolean> {
+  return runCheck(false, false);
 }
 
 /** 下载并安装；成功后自动重启。 */
@@ -231,6 +247,7 @@ export function useUpdater() {
     progressPercent,
     autoCheck: autoCheckForUpdates,
     manualCheck: manualCheckForUpdates,
+    aboutCheck: aboutCheckForUpdates,
     install: installUpdate,
     restart: restartApp,
     ignore: ignoreUpdate,
