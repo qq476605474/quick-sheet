@@ -42,8 +42,9 @@ jobs:
   build:
     name: ${{ matrix.name }}
     needs: prepare-release
-    # 非 tag 构建时 prepare-release 被跳过，仍要继续跑三端构建
-    if: needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped'
+    # 非 tag 构建时 prepare-release 被跳过，仍要继续跑三端构建。
+    # 必须显式写 always()：否则隐式 success() 会因 needs 被跳过而把 build 一起跳过。
+    if: always() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
