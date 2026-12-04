@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"QuickSheet 主窗口默认权限","local":true,"windows":["main"],"permissions":["core:default","core:window:allow-destroy","core:window:allow-set-title","dialog:default","opener:default","store:default"]}}
+{"default":{"identifier":"default","description":"QuickSheet 主窗口默认权限","local":true,"windows":["main"],"permissions":["core:default","core:window:allow-destroy","core:window:allow-set-title","dialog:default","opener:default","store:default","updater:default","process:allow-restart","process:allow-exit"]}}

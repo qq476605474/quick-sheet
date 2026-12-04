@@ -5,12 +5,8 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useAppStore } from '../stores/app';
-import {
-  isTauri,
-  pickOpenFile,
-  pickSaveFile,
-  takePendingOpens,
-} from '../lib/bridge';
+import { isTauri, pickOpenFile, pickSaveFile, takePendingOpens } from '../lib/bridge';
+import { useUpdater } from '../lib/updater';
 import type { BackupEntry } from '../lib/types';
 import StartPage from './StartPage.vue';
 import Ribbon from './Ribbon.vue';
@@ -27,8 +23,10 @@ import AboutDialog from './AboutDialog.vue';
 import UnsavedDialog from './dialogs/UnsavedDialog.vue';
 import SaveOptionsDialog from './dialogs/SaveOptionsDialog.vue';
 import NewDocumentDialog from './dialogs/NewDocumentDialog.vue';
+import UpdateDialog from './dialogs/UpdateDialog.vue';
 
 const store = useAppStore();
+const updater = useUpdater();
 const dialog = useDialog();
 const message = useMessage();
 
@@ -53,8 +51,10 @@ const anyDialogOpen = computed(
     unsavedShow.value ||
     saveOptionsShow.value ||
     showBackup.value ||
-    showAbout.value,
+    showAbout.value ||
+    updater.promptVisible.value,
 );
+let autoCheckTimer: number | undefined;
 
 function askUnsaved(): Promise<'save' | 'discard' | 'cancel'> {
   unsavedShow.value = true;
@@ -558,10 +558,15 @@ watch(
 onMounted(() => {
   document.addEventListener('keydown', onGlobalKeydown, true);
   void setupTauri();
+  // 不阻塞启动；给文件打开/窗口初始化留一点时间再静默检查
+  autoCheckTimer = window.setTimeout(() => {
+    void updater.autoCheck();
+  }, 2500);
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onGlobalKeydown, true);
+  if (autoCheckTimer != null) window.clearTimeout(autoCheckTimer);
   for (const unlisten of unlisteners.splice(0)) {
     try {
       unlisten();
@@ -667,5 +672,6 @@ onBeforeUnmount(() => {
     />
 
     <AboutDialog v-model:show="showAbout" />
+    <UpdateDialog />
   </div>
 </template>

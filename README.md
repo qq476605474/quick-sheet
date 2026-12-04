@@ -12,7 +12,9 @@
 - **Windows（x64）**：下载 `.exe`（NSIS 安装包），按向导完成安装。
 - **Linux（x64）**：下载 `.deb`（Debian / Ubuntu）或 `.AppImage`（通用）。`.deb` 使用 `sudo apt install ./QuickSheet_*.deb` 安装；`.AppImage` 添加可执行权限后直接运行。
 
-推送 `v*` 标签（如 `v0.1.0`）会触发三端构建，并创建一个包含全部安装包的 **草稿 Release**，确认无误后手动发布即可。推送到 `main` 或提交 Pull Request 时也会构建并保留 Actions Artifacts。
+推送 `v*` 标签（如 `v1.1.0`）会触发三端构建，并创建一个包含全部安装包与 `latest.json` 的 **草稿 Release**，确认无误后手动发布即可。推送到 `main` 或提交 Pull Request 时也会构建并保留 Actions Artifacts。
+
+应用内自带更新：启动时会在后台自动检查新版本，发现后提供「立即更新 / 忽略当前版本 / 稍后更新」；也可以在「文件 → 关于」里手动检查。更新包下载后会校验签名，再安装并自动重启。
 
 ## 功能
 
@@ -40,6 +42,7 @@
 - 历史备份列表与一键恢复。
 - 打开时检测图表、透视表、图片、VBA 等无法写回的内容，保存前明确警示，默认引导另存副本。
 - 拖入文件打开、文件关联双击打开、单实例（再次打开文件时复用现有窗口）、关闭前未保存确认。
+- **应用内更新**：启动后异步检查新版本，有更新时提示但不强制。可选「立即更新」（下载、校验签名、安装并自动重启）、「忽略当前版本」（同一版本不再自动提醒，仍可手动检查）或「稍后更新」（仅本次关闭，下次启动继续提醒）。版本号只在「关于」中显示，那里也可以手动检查更新。
 
 ## 快捷键
 
@@ -89,6 +92,12 @@ npm run tauri build -- --bundles deb,appimage
 - **Linux**：`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev`、`patchelf`，以及 Node.js 20+、Rust stable。
 
 仓库已配置 [`.github/workflows/build.yml`](.github/workflows/build.yml)：推送到 `main`、提交 PR 或推送 `v*` 标签时，会在 macOS / Windows / Linux 三个平台分别构建并上传安装包；标签构建还会生成草稿 Release。
+
+应用内更新依赖 GitHub Releases：
+
+- 更新地址为 `https://github.com/qq476605474/quick-sheet/releases/latest/download/latest.json`，由标签构建自动生成（含各平台安装包与签名）；因此仓库和 Release 必须保持公开，客户端才能匿名读取。
+- 构建时通过仓库 Secrets 提供签名私钥：`TAURI_SIGNING_PRIVATE_KEY`（私钥内容）与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（私钥密码）。私钥与密码务必离线备份；丢失后已安装的客户端将无法再验证新版本签名，只能重新下载安装。
+- 发布新版本时先更新 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 中的版本号，再推送对应 `v*` 标签。
 
 ## 保真边界（请务必了解）
 

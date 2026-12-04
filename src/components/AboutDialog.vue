@@ -1,26 +1,52 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { NButton, NModal, NTag } from 'naive-ui';
 import { appVersion, isTauri, openExternal } from '../lib/bridge';
+import { useUpdater } from '../lib/updater';
 
 const props = defineProps<{ show: boolean }>();
 const emit = defineEmits<{ 'update:show': [value: boolean] }>();
 
-const version = ref('1.0.0');
+const version = ref(__APP_VERSION__);
+const updater = useUpdater();
+const updatePhase = updater.phase;
+const latest = updater.available;
+const ignoredVersion = updater.ignoredVersion;
+const checkingUpdates = updater.checking;
+
+const checkError = computed(() =>
+  updater.lastCheckManual.value && updatePhase.value === 'error' ? updater.error.value : '',
+);
+const ignoredLatest = computed(
+  () => !!latest.value && ignoredVersion.value === latest.value.version,
+);
 
 watch(
   () => props.show,
   async (show) => {
     if (!show) return;
-    version.value = '0.1.0';
+    version.value = __APP_VERSION__;
     if (!isTauri()) return;
     try {
       version.value = await appVersion();
     } catch {
-      // 保留默认版本号
+      // 保留构建时的版本号
     }
   },
 );
+
+async function checkUpdates(): Promise<void> {
+  const found = await updater.manualCheck();
+  if (found) {
+    // 手动检查发现新版：收起关于，交给全局更新提示窗
+    emit('update:show', false);
+  }
+}
+
+function showUpdate(): void {
+  updater.openPrompt();
+  emit('update:show', false);
+}
 
 const shortcuts = [
   ['⌘ / Ctrl + N', '新建文档'],
@@ -63,6 +89,31 @@ const BILIBILI = 'https://space.bilibili.com/29222259';
         完成日常的浏览、查找、修改内容、常用格式与简单公式等操作；
         如果需要图表、透视表、宏、条件格式等更复杂的高级功能，请使用 Excel。
       </div>
+
+      <section>
+        <h3 class="start-section__title">版本与更新</h3>
+        <div class="about-update-row">
+          <span>当前版本 <strong>v{{ version }}</strong></span>
+          <n-button size="small" :loading="checkingUpdates" @click="checkUpdates">
+            检查更新
+          </n-button>
+        </div>
+        <div v-if="updatePhase === 'up-to-date'" class="about-update-status">
+          已是最新版本。
+        </div>
+        <div v-else-if="latest && updatePhase === 'available'" class="about-update-status">
+          发现新版本 <strong>v{{ latest.version }}</strong>。
+          <span v-if="ignoredLatest" style="color: #b45309">（已忽略此版本，仍可手动更新）</span>
+          <n-button size="tiny" type="primary" secondary style="margin-left: 8px" @click="showUpdate">
+            查看更新
+          </n-button>
+        </div>
+        <div v-if="checkError" class="about-update-error">检查失败：{{ checkError }}</div>
+        <div class="dialog-note">
+          应用启动后会自动在后台检查新版本；有更新时会提示，但不会强制安装。
+          选择「忽略当前版本」后，同一版本不再自动提醒；发布更新的版本后会再次提醒，也可以随时在这里手动检查。
+        </div>
+      </section>
 
       <section>
         <h3 class="start-section__title">支持的文件格式</h3>
@@ -149,3 +200,26 @@ const BILIBILI = 'https://space.bilibili.com/29222259';
     </template>
   </n-modal>
 </template>
+
+<style scoped>
+.about-update-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f9fafb;
+}
+.about-update-status {
+  margin-top: 8px;
+  color: #374151;
+  font-size: 12.5px;
+}
+.about-update-error {
+  margin-top: 8px;
+  color: #b91c1c;
+  font-size: 12.5px;
+}
+</style>

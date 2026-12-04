@@ -8,6 +8,9 @@ import JSZip from 'jszip';
 const params = new URLSearchParams(window.location.search);
 const initialFile = params.get('file') || 'basic.xlsx';
 const fixturePath = `/fixtures/${initialFile}`;
+/** 开发验收用：?mockUpdate=1.1.1 模拟远端有新版本 */
+const mockUpdate = params.get('mockUpdate');
+let updateRid = 100;
 
 let callbackId = 1;
 const callbacks = new Map<number, (...args: unknown[]) => void>();
@@ -196,7 +199,34 @@ const invoke = async (cmd: string, args?: unknown, options?: unknown): Promise<u
     case 'take_pending_opens':
       return [];
     case 'app_version':
-      return '0.1.0-mock';
+      return __APP_VERSION__;
+    case 'plugin:updater|check':
+      if (!mockUpdate) return null;
+      updateRid += 1;
+      return {
+        rid: updateRid,
+        currentVersion: __APP_VERSION__,
+        version: mockUpdate,
+        date: new Date().toISOString(),
+        body: '· 新增版本号显示与自动检查更新\n· 支持立即更新、忽略当前版本、稍后更新\n· 修复若干问题',
+        rawJson: {},
+      };
+    case 'plugin:updater|download_and_install': {
+      const channel = (args as { onEvent?: { onmessage?: (message: unknown) => void } })
+        .onEvent;
+      const total = 5 * 1024 * 1024;
+      channel?.onmessage?.({ event: 'Started', data: { contentLength: total } });
+      for (let i = 1; i <= 10; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        channel?.onmessage?.({ event: 'Progress', data: { chunkLength: total / 10 } });
+      }
+      channel?.onmessage?.({ event: 'Finished' });
+      return null;
+    }
+    case 'plugin:process|restart':
+    case 'plugin:process|exit':
+    case 'plugin:resources|close':
+      return null;
     case 'plugin:dialog|open':
       return fixturePath;
     case 'plugin:dialog|save': {

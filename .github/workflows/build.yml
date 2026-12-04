@@ -32,6 +32,10 @@ jobs:
             bundles: deb,appimage
 
     runs-on: ${{ matrix.platform }}
+    env:
+      # 更新包签名：私钥只放在仓库 Secrets 里，绝不进代码库
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -91,11 +95,16 @@ jobs:
             说明：
 
             - macOS 包未签名，首次打开需右键「打开」。
+            - 应用内「关于 → 检查更新」可手动更新；启动时也会自动检查。
+            - 更新包已签名，下载后会校验签名再安装。
             - 支持打开、编辑并原位保存 .xlsx / .xls / .csv / .tsv。
             - 旧版 .xls 保存时会重建工作簿，仅保留值、数字格式、合并和列宽（公式落为计算结果）。
             - 排序 / 筛选只影响查看，永不写回文件。
           releaseDraft: true
           prerelease: false
+          uploadUpdaterJson: true
+          uploadUpdaterSignatures: true
+          updaterJsonPreferNsis: true
           args: --bundles ${{ matrix.bundles }}
 
       - name: Upload bundles
