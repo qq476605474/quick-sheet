@@ -84,7 +84,7 @@ import {
   type DirtyCellRef,
 } from '../lib/io/save';
 import { saveXlsxWorkbook } from '../lib/workers/client';
-import { exportActiveSheetAsXls } from '../lib/io/exportXls';
+import { exportWorkbookAsXls } from '../lib/io/exportXls';
 import {
   hashSheetPassword,
   listBackups,
@@ -924,25 +924,32 @@ export const useAppStore = defineStore('app', () => {
 
   const switchDocument = activateDocument;
 
-  function newDocument(): void {
-    const used = docTabs.value.filter((tab) => tab.isUntitled).length;
-    let name = `工作簿${used + 1}.xlsx`;
-    if (docTabs.value.some((tab) => tab.fileName === name)) {
-      let n = used + 2;
-      while (docTabs.value.some((tab) => tab.fileName === `工作簿${n}.xlsx`)) n += 1;
-      name = `工作簿${n}.xlsx`;
-    }
+  /** 新建文档的默认文件名：工作簿N.<format>，避开当前已打开的同名标签 */
+  function nextNewDocumentName(format: FileFormat = 'xlsx'): string {
+    let n = 1;
+    while (docTabs.value.some((tab) => tab.fileName === `工作簿${n}.${format}`)) n += 1;
+    return `工作簿${n}.${format}`;
+  }
+
+  function newDocument(fileName?: string, format: FileFormat = 'xlsx'): void {
     const sheet = createSheet('Sheet1');
     const wb: WorkbookModel = {
       filePath: '',
-      fileName: name,
-      format: 'xlsx',
+      fileName: fileName?.trim() || nextNewDocumentName(format),
+      format,
       sheets: [sheet],
       activeSheetId: sheet.id,
       lossyFeatures: [],
       removedSheets: [],
       isUntitled: true,
     };
+    if (format === 'csv' || format === 'tsv') {
+      wb.delimiter = format === 'tsv' ? '\t' : ',';
+      wb.encoding = 'utf-8';
+      wb.lineEnding = '\n';
+      wb.bom = false;
+      wb.endsWithNewline = false;
+    }
     createDocument(wb, null);
     bumpRender();
   }
@@ -1036,19 +1043,51 @@ export const useAppStore = defineStore('app', () => {
     return '';
   }
 
+  /** 切换未保存文档的建议格式；分隔符格式需要补齐自己的默认属性 */
+  function setSuggestedFormat(wb: WorkbookModel, format: FileFormat): void {
+    wb.format = format;
+    if (format === 'csv' || format === 'tsv') {
+      wb.delimiter = format === 'tsv' ? '\t' : ',';
+      wb.encoding = wb.encoding ?? 'utf-8';
+      wb.lineEnding = wb.lineEnding ?? '\n';
+      wb.bom = wb.bom ?? false;
+      wb.endsWithNewline = wb.endsWithNewline ?? false;
+    } else {
+      wb.encoding = undefined;
+      wb.delimiter = undefined;
+      wb.lineEnding = undefined;
+      wb.bom = undefined;
+      wb.endsWithNewline = undefined;
+    }
+  }
+
   /** 重命名当前文档：已保存文件同步改磁盘文件名，未保存文档只改名称 */
   async function renameCurrentDocument(rawBase: string): Promise<void> {
     const wb = workbook.value;
     if (!wb) throw new Error('没有打开的文件');
+    const currentExt = wb.fileName.includes('.')
+      ? wb.fileName.split('.').pop()!.toLowerCase()
+      : wb.format;
     let base = rawBase.trim();
-    const currentExt = wb.fileName.includes('.') ? wb.fileName.split('.').pop()! : 'xlsx';
-    if (base.toLowerCase().endsWith(`.${currentExt.toLowerCase()}`)) {
-      base = base.slice(0, -(currentExt.length + 1));
+    let nextFormat = wb.format as FileFormat;
+    // 用户可能连扩展名一起输入：未保存文档采用新扩展名，已保存文件保持原扩展名
+    const typed = base.match(/\.([a-zA-Z0-9]+)$/);
+    if (typed) {
+      const ext = typed[1].toLowerCase();
+      if (ext === 'xlsx' || ext === 'xls' || ext === 'csv' || ext === 'tsv') {
+        base = base.slice(0, -typed[0].length);
+        if (wb.isUntitled || !wb.filePath) {
+          nextFormat = ext;
+        } else if (ext !== currentExt) {
+          throw new Error('已保存文件不能通过重命名修改扩展名，请使用「另存为」转换格式');
+        }
+      }
     }
     const invalid = sanitizeFileNameBase(base);
     if (invalid) throw new Error(invalid);
     if (wb.isUntitled || !wb.filePath) {
-      wb.fileName = `${base}.${currentExt}`;
+      wb.fileName = `${base}.${nextFormat}`;
+      if (wb.format !== nextFormat) setSuggestedFormat(wb, nextFormat);
       syncActiveTab();
       captureActiveSnapshot();
       bumpRender();
@@ -2519,6 +2558,43 @@ export const useAppStore = defineStore('app', () => {
     return null;
   }
 
+  /**
+   * Excel 式双击填充柄：把选区内容按重复模式向下填到 lastViewRow（通常是相邻列数据的末尾）。
+   * 与「填充向下」共用复制 + 公式相对平移的逻辑，但目标行由相邻列数据决定。
+   */
+  function autoFillDown(lastViewRow: number): string | null {
+    const guard = requireEditable();
+    if (guard) return guard;
+    const sheet = activeSheet.value;
+    const sel = selection.value;
+    if (!sheet || !sel) return '请先选择填充区域';
+    if (sel.kind === 'column' || sel.kind === 'row' || sel.kind === 'all') return null;
+    const rect = selectionRect(sel);
+    if (lastViewRow <= rect.bottom) return null;
+    const height = rect.bottom - rect.top + 1;
+    const entries: CellChangeEntry[] = [];
+    for (let y = rect.bottom + 1; y <= lastViewRow; y += 1) {
+      const modelRow = modelRowAt(sheet, y);
+      if (modelRow < 0) break;
+      // 多行源区域向下填充时循环使用源区域里的行
+      const srcViewRow = rect.top + ((y - rect.top) % height);
+      const srcModelRow = modelRowAt(sheet, srcViewRow);
+      if (srcModelRow < 0) continue;
+      for (let col = rect.left; col <= rect.right; col += 1) {
+        const source = cloneCell(getCell(sheet, srcModelRow, col));
+        if (!source) continue;
+        const after: CellModel = { ...source };
+        if (source.f) after.f = offsetFormula(source.f, modelRow - srcModelRow, 0);
+        const before = getCell(sheet, modelRow, col);
+        if (cellsEqual(before, after)) continue;
+        entries.push({ sheetId: sheet.id, row: modelRow, col, before, after });
+      }
+    }
+    if (!entries.length) return null;
+    commitEntries(entries, '自动填充');
+    return null;
+  }
+
   function fillSeries(step: number): string | null {
     const guard = requireEditable();
     if (guard) return guard;
@@ -2591,9 +2667,48 @@ export const useAppStore = defineStore('app', () => {
     });
   }
 
+  /** .xls 原位保存后更新文档状态（BIFF8 为整本重建，样式/保护等会丢失，保存前已提示） */
+  function afterSaveXls(targetPath: string, savedBytes: Uint8Array): void {
+    const wb = workbook.value;
+    if (!wb) return;
+    wb.filePath = targetPath;
+    wb.fileName = fileNameOf(targetPath);
+    wb.isUntitled = false;
+    wb.format = 'xls';
+    wb.encoding = undefined;
+    wb.delimiter = undefined;
+    wb.lineEnding = undefined;
+    wb.bom = undefined;
+    wb.endsWithNewline = undefined;
+    wb.lossyFeatures = [];
+    wb.sheetListChanged = false;
+    sourceBytes.value = savedBytes;
+    for (const sheet of wb.sheets) {
+      sheet.structural = false;
+      sheet.isNew = false;
+      sheet.mergesChanged = false;
+      sheet.stateChanged = false;
+      sheet.protectionChanged = false;
+      sheet.protection = null;
+      sheet.originalName = sheet.name;
+    }
+    wb.removedSheets = [];
+    history.clear();
+    clearTracking();
+    syncHistory();
+    dirty.value = false;
+    syncActiveTab();
+    captureActiveSnapshot();
+    bumpRender();
+    void addRecent(targetPath).then((list) => {
+      recentFiles.value = list;
+    });
+  }
+
   function saveAsFormatOf(path: string, wb: WorkbookModel): 'xlsx' | 'xls' | 'csv' | 'tsv' {
     const ext = path.split('.').pop()?.toLowerCase();
     if (ext === 'xlsx' || ext === 'xls' || ext === 'csv' || ext === 'tsv') return ext;
+    if (wb.format === 'xls') return 'xls';
     if (wb.format === 'csv') return 'csv';
     if (wb.format === 'tsv') return 'tsv';
     return 'xlsx';
@@ -2671,12 +2786,15 @@ export const useAppStore = defineStore('app', () => {
         afterSave(target, bytes, true);
       } else if (targetFormat === 'xls') {
         loadingText.value = '正在生成 xls…';
-        const sheet = pickActiveSheet(wb);
-        if (!sheet) throw new Error('没有可导出的工作表');
-        bytes = exportActiveSheetAsXls(sheet, sheet.name);
+        const wasXls = wb.format === 'xls';
+        bytes = exportWorkbookAsXls(wb);
         loadingText.value = '正在写入文件…';
         result = await saveFileBytes(target, bytes, 'binary', backup);
-        // 本应用不原位编辑 .xls；这里作为导出，不改变当前文档状态
+        if (wasXls || wb.isUntitled) {
+          // 旧版 .xls 保存后继续编辑同一个文件；未保存文档首次保存时也就地转为 xls
+          // 从已存在的 xlsx/csv/tsv 导出为 xls 时保持当前文档不变
+          afterSaveXls(target, bytes);
+        }
       } else {
         loadingText.value = '正在生成文本…';
         const converting = wb.format === 'xlsx' || wb.format === 'xls';
@@ -2699,7 +2817,6 @@ export const useAppStore = defineStore('app', () => {
     const wb = workbook.value;
     if (!wb) throw new Error('没有打开的文件');
     if (wb.isUntitled || !wb.filePath) throw new Error('请先另存为');
-    if (wb.format === 'xls') throw new Error('旧版 .xls 不支持原位保存，请另存为 .xlsx');
     return saveToPath(wb.filePath, backup);
   }
 
@@ -2875,6 +2992,7 @@ export const useAppStore = defineStore('app', () => {
     saveInfo,
     // documents
     newDocument,
+    nextNewDocumentName,
     openWorkbook,
     closeDocument,
     closeAllDocuments,
@@ -2968,6 +3086,7 @@ export const useAppStore = defineStore('app', () => {
     readClipboardText,
     autoSum,
     fillSelection,
+    autoFillDown,
     fillSeries,
     // saving
     saveToPath,

@@ -91,7 +91,8 @@ jobs:
             说明：
 
             - macOS 包未签名，首次打开需右键「打开」。
-            - `.xls` 只读原文件，保存时另存为 `.xlsx`。
+            - 支持打开、编辑并原位保存 .xlsx / .xls / .csv / .tsv。
+            - 旧版 .xls 保存时会重建工作簿，仅保留值、数字格式、合并和列宽（公式落为计算结果）。
             - 排序 / 筛选只影响查看，永不写回文件。
           releaseDraft: true
           prerelease: false

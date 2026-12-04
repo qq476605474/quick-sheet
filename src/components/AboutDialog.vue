@@ -68,7 +68,7 @@ const BILIBILI = 'https://space.bilibili.com/29222259';
         <h3 class="start-section__title">支持的文件格式</h3>
         <ul class="about-list">
           <li><strong>.xlsx</strong>（Excel 2007 及以上）：支持查看、编辑和原位保存。</li>
-          <li><strong>.xls</strong>（Excel 97–2003）：可查看和编辑，但不会覆盖原文件，保存时自动另存为 .xlsx。</li>
+          <li><strong>.xls</strong>（Excel 97–2003）：支持查看、编辑和原位保存；保存时会重建工作簿，仅保留值、数字格式、合并和列宽，字体/填充/边框/行高等格式与保护无法写入，覆盖前会自动备份。</li>
           <li><strong>.csv / .tsv</strong>：按原分隔符、换行风格与编码写回；只处理当前工作表，不支持隐藏和保护。</li>
         </ul>
       </section>
@@ -101,7 +101,7 @@ const BILIBILI = 'https://space.bilibili.com/29222259';
           <li>插入/删除行列或新建工作表：受影响的工作表会按当前模型重建，条件格式、数据验证、批注、表格对象等高级内容可能丢失，保存前会提示。</li>
           <li>图表、透视表、图片、VBA、切片器、外部链接：无法写回新文件，保存前会警示，默认引导另存为副本。</li>
           <li>排序/筛选仅影响查看，保存时保持原行顺序与全部行，绝不写回文件。</li>
-          <li>旧版 .xls 永不覆盖原文件；保存时会另存为 .xlsx，原 .xls 保持不变。</li>
+          <li>旧版 .xls 可原位保存，但每次保存会按当前内容重建工作簿：只保留值、数字格式、合并和列宽，样式/行高/公式/保护无法写回；覆盖前自动备份。</li>
           <li>暂不支持打开带密码或加密的 Office 文件，以及 .ods 等其他格式。</li>
         </ul>
       </section>

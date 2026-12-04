@@ -513,8 +513,10 @@ function parseXls(req: Extract<ParseWorkerRequest, { kind: 'binary' }>): Workboo
     format: req.format,
     sheets,
     activeSheetId: sheets[0]?.id ?? '',
-    // SheetJS 不解析 BIFF 的工作表保护，旧版文件如带保护无法在本工具内撤销
-    lossyFeatures: ['旧版 .xls 的工作表保护无法识别，如原文件有保护请用 Excel 撤销'],
+    // 旧版 .xls 保存时由 SheetJS 整本重建，样式/行高/公式/保护无法写回；保护也无法在本工具内撤销
+    lossyFeatures: [
+      '旧版 .xls 的字体、填充、边框、行高、公式与工作表保护（保存时会重建，仅保留值、数字格式、合并和列宽；如有保护请先用 Excel 撤销）',
+    ],
     removedSheets: [],
   };
 }

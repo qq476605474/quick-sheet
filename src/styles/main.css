@@ -446,10 +446,20 @@ button {
 }
 
 .grid-host {
+  --qs-grid-zoom: 1;
   position: relative;
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/* 缩放不使用 CSS zoom：zoom 会让粘性表头的背景落在数据行之下，滚动时上一行内容透出来。
+   改为按比例缩放字号/内边距，列宽与行高在 GridHost 构建时换算。 */
+.grid-host .jss_worksheet > tbody > tr > td {
+  padding: calc(4px * var(--qs-grid-zoom));
+}
+.grid-host .jss_worksheet > thead > tr > td {
+  padding: calc(2px * var(--qs-grid-zoom));
 }
 
 .grid-host .jss_container {
@@ -468,9 +478,12 @@ button {
   background: #e9eef4;
 }
 
+/* 必须使用 separate：Chromium/WKWebView 在 border-collapse: collapse 下绘制粘性表头有缺陷，
+   滚动时上一行内容会画到表头背景之上（表头上方漏出内容）。jss 本身默认就是 separate。 */
 .grid-host .jss_content > table {
-  border-collapse: collapse;
-  font-size: 12.5px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: calc(12.5px * var(--qs-grid-zoom));
 }
 
 .grid-host .jss_worksheet thead td {
@@ -500,14 +513,16 @@ button {
 
 .grid-host .jss_worksheet tbody td.qs-outside:not(.highlight),
 .grid-host .jss_worksheet thead td.qs-outside {
-  border-color: #d2dae3;
+  border-top-color: #d2dae3;
+  border-left-color: #d2dae3;
 }
 
-/* 默认网格线：jss 只画上/左边框且右边/下边框为 transparent，折叠后透明边会“赢”导致线消失；
-   统一四边颜色后网格才会真正显示（自定义单元格边框由 box-shadow 绘制，不受影响） */
+/* 默认网格线：separate 模式下若每个单元格都画四条边，相邻边框会叠成 2px；
+   只显示上/左边框，右边/下边保持 transparent（jss 的原始设计，由相邻格的上/左边框接续） */
 .grid-host .jss_worksheet > tbody > tr > td,
 .grid-host .jss_worksheet > thead > tr > td {
-  border-color: #b9c2cd;
+  border-top-color: #b9c2cd;
+  border-left-color: #b9c2cd;
 }
 
 .grid-host .jss_bottom {

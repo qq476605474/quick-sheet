@@ -118,7 +118,7 @@ export function filtersForFormat(format: FileFormat): Array<{ name: string; exte
     case 'xlsx':
       return [{ name: 'Excel 工作簿', extensions: ['xlsx'] }];
     case 'xls':
-      return [{ name: 'Excel 工作簿', extensions: ['xlsx'] }];
+      return [{ name: 'Excel 97-2003 工作簿', extensions: ['xls'] }];
     case 'csv':
       return [{ name: 'CSV 文件', extensions: ['csv'] }];
     case 'tsv':
@@ -128,12 +128,22 @@ export function filtersForFormat(format: FileFormat): Array<{ name: string; exte
   }
 }
 
-export async function pickSaveFile(defaultPath: string): Promise<string | null> {
+export async function pickSaveFile(
+  defaultPath: string,
+  format?: FileFormat,
+): Promise<string | null> {
+  // 把当前文档格式排到最前，系统保存面板才会默认选中对应类型，避免给 .xls 文件补上 .xlsx
+  const filters = format
+    ? [
+        ...SAVE_AS_FILTERS.filter((f) => f.extensions[0] === format),
+        ...SAVE_AS_FILTERS.filter((f) => f.extensions[0] !== format),
+      ]
+    : SAVE_AS_FILTERS;
   const result = await saveDialog({
     defaultPath,
     title: '另存为',
     // 始终提供全部可写格式，便于在另存为时直接转换格式
-    filters: SAVE_AS_FILTERS,
+    filters,
   });
   return typeof result === 'string' ? result : null;
 }

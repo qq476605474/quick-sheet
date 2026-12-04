@@ -26,6 +26,7 @@ import BackupDialog from './BackupDialog.vue';
 import AboutDialog from './AboutDialog.vue';
 import UnsavedDialog from './dialogs/UnsavedDialog.vue';
 import SaveOptionsDialog from './dialogs/SaveOptionsDialog.vue';
+import NewDocumentDialog from './dialogs/NewDocumentDialog.vue';
 
 const store = useAppStore();
 const dialog = useDialog();
@@ -35,6 +36,7 @@ const showFind = ref(false);
 const findSeq = ref(0);
 const showBackup = ref(false);
 const showAbout = ref(false);
+const showNewDocument = ref(false);
 const dragging = ref(false);
 const opening = ref(false);
 
@@ -46,7 +48,12 @@ let saveOptionsResolve: ((choice: 'copy' | 'overwrite' | 'cancel') => void) | nu
 
 const unlisteners: UnlistenFn[] = [];
 const anyDialogOpen = computed(
-  () => unsavedShow.value || saveOptionsShow.value || showBackup.value || showAbout.value,
+  () =>
+    showNewDocument.value ||
+    unsavedShow.value ||
+    saveOptionsShow.value ||
+    showBackup.value ||
+    showAbout.value,
 );
 
 function askUnsaved(): Promise<'save' | 'discard' | 'cancel'> {
@@ -93,6 +100,8 @@ function showError(title: string, err: unknown): void {
 function saveRiskReasons(): string[] {
   const wb = store.workbook;
   if (!wb) return [];
+  // 新建文档还没有源文件，不存在「覆盖/重建会丢失原内容」的风险
+  if (wb.isUntitled || !wb.filePath) return [];
   const reasons: string[] = [];
   if (wb.lossyFeatures.length) {
     reasons.push(
@@ -111,10 +120,16 @@ function saveRiskReasons(): string[] {
 function copyTargetSuggestion(): string {
   const wb = store.workbook;
   if (!wb) return '';
-  const ext = wb.format === 'xls' ? 'xlsx' : wb.format;
+  const ext = wb.format;
   if (wb.isUntitled || !wb.filePath) {
-    const base = wb.fileName.replace(/\.[^.]+$/, '') || '工作簿';
-    return `${base}.${ext}`;
+    // 未保存文档的 fileName 已包含建议扩展名（重命名时也会同步格式），直接使用，避免拼出 .xls.xlsx
+    const match = wb.fileName.match(/\.([a-z0-9]+)$/i);
+    if (match && match[1].toLowerCase() === ext) return wb.fileName;
+    let base = wb.fileName || '工作簿';
+    while (/\.(xlsx|xls|csv|tsv)$/i.test(base)) {
+      base = base.replace(/\.(xlsx|xls|csv|tsv)$/i, '');
+    }
+    return `${base || '工作簿'}.${ext}`;
   }
   const base = wb.filePath.replace(/\.[^.\\/]+$/, '');
   return `${base} - 副本.${ext}`;
@@ -126,10 +141,6 @@ async function performSave(saveAs: boolean): Promise<boolean> {
 
   const wasXls = wb.format === 'xls';
   if (wb.isUntitled || !wb.filePath) saveAs = true;
-  if (wasXls) {
-    if (!saveAs) message.info('旧版 .xls 不支持原位保存，将另存为 .xlsx');
-    saveAs = true;
-  }
 
   const reasons = saveRiskReasons();
   if (reasons.length && !store.saving) {
@@ -142,13 +153,15 @@ async function performSave(saveAs: boolean): Promise<boolean> {
   let exportOnly = false;
   let exportExt = '';
   if (saveAs) {
-    const picked = await pickSaveFile(copyTargetSuggestion());
+    const picked = await pickSaveFile(copyTargetSuggestion(), wb.format);
     if (!picked) return false;
     target = picked;
     exportExt = target.split('.').pop()?.toLowerCase() ?? '';
     exportOnly =
-      exportExt === 'xls' ||
-      ((exportExt === 'csv' || exportExt === 'tsv') && (wasXls || wb.format === 'xlsx'));
+      ((exportExt === 'csv' || exportExt === 'tsv') &&
+        (wb.format === 'xlsx' || wb.format === 'xls')) ||
+      // xlsx/csv/tsv 导出为 .xls 属于导出；.xls 另存为 .xls 会切换当前文档
+      (exportExt === 'xls' && wb.format !== 'xls' && !wb.isUntitled);
   }
 
   try {
@@ -160,11 +173,15 @@ async function performSave(saveAs: boolean): Promise<boolean> {
     if (exportOnly && (exportExt === 'csv' || exportExt === 'tsv')) {
       notes.push(`已导出为 ${exportExt.toUpperCase()}（仅当前工作表），当前文档保持不变`);
     } else if (exportOnly && exportExt === 'xls') {
-      notes.push('已导出为 XLS（值、合并和列宽；公式以计算结果保存），当前文档保持不变');
-    } else if (wasXls) {
+      notes.push(
+        '已导出为 XLS（值、数字格式、合并和列宽；公式以计算结果保存），当前文档保持不变',
+      );
+    } else if (saveAs && wasXls && exportExt === 'xlsx') {
       notes.push('已另存为 .xlsx，原 .xls 文件未被改动');
     } else if (saveAs) {
-      notes.push('已保存到新文件');
+      notes.push(`已保存到新文件（${exportExt.toUpperCase()}）`);
+    } else if (wb.format === 'xls') {
+      notes.push('已保存为旧版 XLS（已按当前内容重建）');
     } else {
       notes.push('已保存');
     }
@@ -246,7 +263,10 @@ function handleSaveAs(): void {
 
 function handleNew(): void {
   if (store.saving) return;
-  store.newDocument();
+  showNewDocument.value = true;
+}
+
+function afterNewDocument(): void {
   showFind.value = false;
   store.clearFindHit();
 }
@@ -620,6 +640,8 @@ onBeforeUnmount(() => {
     </div>
 
     <AppDialogs />
+
+    <NewDocumentDialog v-model:show="showNewDocument" @created="afterNewDocument" />
 
     <UnsavedDialog
       :show="unsavedShow"

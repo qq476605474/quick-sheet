@@ -41,7 +41,7 @@ export function ensureExtension(path: string, ext: string): string {
 export function suggestedSavePath(wb: WorkbookModel, forceXlsx: boolean): string {
   const dir = pathDir(wb.filePath);
   const base = wb.fileName.replace(/\.[^.]+$/, '');
-  if (forceXlsx || wb.format === 'xls') {
+  if (forceXlsx) {
     return pathJoin(dir, `${base}.xlsx`);
   }
   return wb.filePath;
@@ -206,5 +206,5 @@ export function serializeDelimited(
 }
 
 export function saveFormatOf(wb: WorkbookModel): FileFormat {
-  return wb.format === 'xls' ? 'xlsx' : wb.format;
+  return wb.format;
 }

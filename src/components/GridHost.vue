@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import jspreadsheet from 'jspreadsheet-ce';
+import jSuites from 'jsuites';
 import { useMessage } from 'naive-ui';
 import { useAppStore } from '../stores/app';
 import { buildView, modelRowAt } from '../lib/model/view';
+import { adjacentFillEndRow } from '../lib/model/autofill';
 import { displayForCell } from '../lib/format';
 import { getCell } from '../lib/model/workbook';
 import { cellName } from '../lib/utils';
@@ -12,6 +14,12 @@ import type { SheetModel } from '../lib/types';
 
 const store = useAppStore();
 const message = useMessage();
+
+// jspreadsheet 内置分页条的文案来自 jSuites，这里改成中文
+jSuites.setDictionary({
+  'Showing page {0} of {1} entries': '第 {0} / {1} 页',
+  'No records found': '没有记录',
+} as any);
 const wrapRef = ref<HTMLDivElement | null>(null);
 const hostRef = ref<HTMLDivElement | null>(null);
 const overlay = ref<string[]>([]);
@@ -35,16 +43,12 @@ let outsideCols = 0;
 let renderedExtraCols = 0;
 let markScheduled = false;
 let scrollEl: HTMLElement | null = null;
-let lazyScrollEnabled = false;
-let lazyScrollState: {
-  first: number;
-  last: number;
-  atTop: boolean;
-  atBottom: boolean;
-} | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let resizeTimer = 0;
+let zoomTimer = 0;
 let lastViewportWidth = 0;
+/** 上次构建网格时的缩放比例，用于重建后按比例还原滚动位置 */
+let lastBuiltZoom = 1;
 
 /** 在已使用区域之外预显示的空白行列数，可直接编辑，保存时再纳入表格 */
 const EXTRA_ROWS = 50;
@@ -90,50 +94,33 @@ interface RawChange {
   value: unknown;
 }
 
-function normalizeStyles(styles: Record<string, string>): Record<string, string> {
+/**
+ * jss 的单元格样式里只有字号会随缩放变化；列宽/行高/内边距在构建时单独按比例换算。
+ * CSS zoom 会破坏粘性表头的绘制顺序（滚动时上一行内容会透到表头），因此改用真实尺寸缩放。
+ */
+function scaleStyleValue(value: string, zoom: number): string {
+  if (zoom === 1) return value;
+  return value
+    .replace(/font-size:(\d+(?:\.\d+)?)px/g, (_m, px: string) => `font-size:${Math.round(Number(px) * zoom * 10) / 10}px`)
+    .replace(
+      /inset (\d+(?:\.\d+)?)px (\d+(?:\.\d+)?)px 0 0/g,
+      (_m, x: string, y: string) =>
+        `inset ${Math.max(1, Math.round(Number(x) * zoom))}px ${Math.max(1, Math.round(Number(y) * zoom))}px 0 0`,
+    );
+}
+
+function normalizeStyles(styles: Record<string, string>, zoom: number): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(styles)) {
-    out[key] = value.endsWith(';') ? value : `${value};`;
+    const scaled = scaleStyleValue(value, zoom);
+    out[key] = scaled.endsWith(';') ? scaled : `${scaled};`;
   }
   return out;
 }
 
 function detachScroll(): void {
-  scrollEl?.removeEventListener('scroll', handleContentScroll);
+  scrollEl?.removeEventListener('scroll', scheduleMarkOutside);
   scrollEl = null;
-  lazyScrollEnabled = false;
-  lazyScrollState = null;
-}
-
-/**
- * jss 的懒加载窗口始终只有 100 行：滚到底部时补 30 行、顶部时补 30 行。
- * 但它在拼接窗口后会把 scrollTop 直接减/加一屏，造成“滚到底继续往下就跳回上面”的现象。
- * 这里记录滚动前是否在边界、窗口首尾行号；检测到窗口向前/向后扩展后，把滚动位置重新钉在边界，
- * 让懒加载表现成连续的滚动。
- */
-function handleContentScroll(): void {
-  scheduleMarkOutside();
-  if (!lazyScrollEnabled || !scrollEl) return;
-  const tbody = hostRef.value?.querySelector('.jss_content tbody');
-  const rows = tbody?.children;
-  if (!rows?.length) return;
-  const first = Number((rows[0] as HTMLElement).dataset.y);
-  const last = Number((rows[rows.length - 1] as HTMLElement).dataset.y);
-  if (!Number.isFinite(first) || !Number.isFinite(last)) return;
-  const maxTop = scrollEl.scrollHeight - scrollEl.clientHeight;
-  const prev = lazyScrollState;
-  if (prev && prev.atBottom && last > prev.last) {
-    if (scrollEl.scrollTop < maxTop - 2) scrollEl.scrollTop = maxTop;
-  } else if (prev && prev.atTop && first < prev.first) {
-    if (scrollEl.scrollTop > 2) scrollEl.scrollTop = 0;
-  }
-  const top = scrollEl.scrollTop;
-  lazyScrollState = {
-    first,
-    last,
-    atTop: top <= 2,
-    atBottom: top >= maxTop - 2,
-  };
 }
 
 function destroyGrid(): void {
@@ -183,18 +170,45 @@ function scheduleMarkOutside(): void {
 }
 
 /** 查找命中的单元格显示独立高亮；关闭查找后移除 */
-function applyFindHit(): void {
+function applyFindHit(): HTMLElement | null {
   const element = hostRef.value;
-  if (!element) return;
+  if (!element) return null;
   element.querySelectorAll<HTMLElement>('td.qs-find-hit').forEach((td) => {
     td.classList.remove('qs-find-hit');
   });
   const hit = store.findHit;
-  if (!hit) return;
+  if (!hit) return null;
+  // 大文件分页时，命中行可能在其它页，先切到对应页再高亮
+  const pageSize = Number(instance?.options?.pagination) || 0;
+  if (pageSize > 0) {
+    const page = Math.floor(hit.row / pageSize);
+    if (instance?.pageNumber !== page) {
+      try {
+        instance.page(page);
+      } catch {
+        // 忽略非关键的分页失败
+      }
+    }
+  }
   const td = element.querySelector<HTMLElement>(
     `tbody td[data-x="${hit.col}"][data-y="${hit.row}"]`,
   );
   td?.classList.add('qs-find-hit');
+  return td;
+}
+
+/** jss 的选择 API 只更新选中态，不会滚动；查找/名称框跳转后手动把目标单元格滚到可视区域中间 */
+function scrollCellIntoView(td: HTMLElement | null): void {
+  const content = scrollEl;
+  if (!td || !content) return;
+  const area = content.getBoundingClientRect();
+  const cell = td.getBoundingClientRect();
+  if (cell.top < area.top + 4 || cell.bottom > area.bottom - 4) {
+    content.scrollTop += cell.top - area.top - (content.clientHeight - cell.height) / 2;
+  }
+  if (cell.left < area.left + 4 || cell.right > area.right - 4) {
+    content.scrollLeft += cell.left - area.left - (content.clientWidth - cell.width) / 2;
+  }
 }
 
 function handleSelection(
@@ -541,14 +555,15 @@ function handleColumnResize(
   const widths = Array.isArray(newWidth) ? newWidth : [newWidth];
   cols.forEach((col, i) => {
     const px = parseFloat(String(widths[i] ?? widths[0]));
-    if (Number.isFinite(px)) store.resizeColumn(Number(col), px);
+    // jss 返回的是缩放后的显示宽度，模型里统一保存 100% 尺寸
+    if (Number.isFinite(px)) store.resizeColumn(Number(col), px / Math.max(0.25, store.zoom));
   });
 }
 
 function handleRowResize(_sheet: unknown, rowIndex: number, newHeight: number): void {
   if (suppress) return;
   const px = parseFloat(String(newHeight));
-  if (Number.isFinite(px)) store.resizeRow(Number(rowIndex), px);
+  if (Number.isFinite(px)) store.resizeRow(Number(rowIndex), px / Math.max(0.25, store.zoom));
 }
 
 function onZoomWheel(event: WheelEvent): void {
@@ -911,10 +926,13 @@ function extraColumnCount(view: ReturnType<typeof buildView>, sheet: SheetModel)
   if (view.hasView || view.rows > 20000) return 0;
   const wrapWidth = wrapRef.value?.clientWidth ?? 0;
   if (wrapWidth <= 0) return EXTRA_COLS;
-  const available = wrapWidth / Math.max(0.25, store.zoom) - SCROLLBAR_WIDTH;
+  // 现在列宽按缩放后的真实像素构建，这里不再除以 zoom
+  const available = wrapWidth - SCROLLBAR_WIDTH;
   let usedWidth = ROW_HEADER_WIDTH;
-  for (let col = 0; col < view.cols; col += 1) usedWidth += columnWidth(sheet, col);
-  const needed = Math.ceil(Math.max(0, available - usedWidth) / DEFAULT_COL_WIDTH);
+  for (let col = 0; col < view.cols; col += 1) usedWidth += columnWidth(sheet, col) * store.zoom;
+  const needed = Math.ceil(
+    Math.max(0, available - usedWidth) / (DEFAULT_COL_WIDTH * Math.max(0.5, store.zoom)),
+  );
   return Math.min(MAX_EXTRA_COLS, Math.max(EXTRA_COLS, needed));
 }
 
@@ -957,6 +975,10 @@ function rebuild(): void {
   if (!mounted) return;
   const element = hostRef.value;
   if (!element) return;
+  // 重建会销毁整个表格；先记住滚动位置，缩放变化时按新旧比例换算
+  const previousScroll = scrollEl
+    ? { left: scrollEl.scrollLeft, top: scrollEl.scrollTop, zoom: lastBuiltZoom || 1 }
+    : null;
   // jss 初始化/重绘时会派发一次 (0,0) 的 onselection，若不屏蔽会把选区打回 A1
   rebuilding = true;
   const token = ++rebuildToken;
@@ -965,9 +987,12 @@ function rebuild(): void {
   if (!sheet) {
     overlay.value = [];
     store.setStyleTruncated(false);
+    lastBuiltZoom = store.zoom;
     rebuilding = false;
     return;
   }
+
+  const zoom = store.zoom;
 
   const view = buildView(sheet, { showFormulas: store.showFormulas });
   store.setStyleTruncated(view.stylesTruncated);
@@ -984,8 +1009,10 @@ function rebuild(): void {
   renderedExtraCols = extraCols;
   const totalRows = view.rows + extraRows;
   const totalCols = view.cols + extraCols;
-  outsideRows = view.rows;
-  outsideCols = view.cols;
+  // jss 至少要渲染 1 行 1 列；真正的「已使用区域」以模型为准，
+  // 空表时 maxRow/maxCol 为 -1，A1 也应显示为预展示的灰色单元格。
+  outsideRows = view.hasView ? view.rows : Math.max(0, sheet.maxRow + 1);
+  outsideCols = Math.max(0, sheet.maxCol + 1);
 
   const data = view.data.map((row) =>
     extraCols > 0 ? [...row, ...new Array(extraCols).fill('')] : row,
@@ -993,7 +1020,8 @@ function rebuild(): void {
   for (let i = 0; i < extraRows; i += 1) data.push(new Array(totalCols).fill(''));
 
   const columns = Array.from({ length: totalCols }, (_, col) => ({
-    width: Math.max(24, sheet.colWidths.get(col) ?? 100),
+    // 按缩放后的显示宽度构建，交互坐标与视觉尺寸保持一致；保存时仍使用模型里的 100% 宽度
+    width: Math.max(12, Math.round((sheet.colWidths.get(col) ?? 100) * zoom)),
     type: 'text' as const,
   }));
 
@@ -1001,11 +1029,13 @@ function rebuild(): void {
   if (view.viewRows) {
     view.viewRows.forEach((modelRow, y) => {
       const height = sheet.rowHeights.get(modelRow);
-      if (height != null && y < view.rows) rows[y] = { height: Math.max(12, height) };
+      if (height != null && y < view.rows) {
+        rows[y] = { height: Math.max(8, Math.round(height * zoom)) };
+      }
     });
   } else {
     for (const [row, height] of sheet.rowHeights) {
-      if (row < view.rows) rows[row] = { height: Math.max(12, height) };
+      if (row < view.rows) rows[row] = { height: Math.max(8, Math.round(height * zoom)) };
     }
   }
 
@@ -1020,15 +1050,17 @@ function rebuild(): void {
         data,
         columns,
         mergeCells: view.merges,
-        style: normalizeStyles(view.styles),
+        style: normalizeStyles(view.styles, zoom),
         rows,
         minDimensions: [totalCols, Math.max(1, totalRows)],
         tableOverflow: true,
         tableHeight: '100%',
         tableWidth: '100%',
-        lazyLoading: true,
+        // 不使用 jss 的 lazyLoading：它的虚拟滚动窗口在触底时会回退一屏，继续滚动又会连续加载，
+        // 表现为“滚到底跳回顶部”或“一滚就冲到最末尾”。行数很大时改用分页（每页 500 行）。
+        lazyLoading: false,
         pagination: view.rows > 20000 ? 500 : undefined,
-        defaultColWidth: 100,
+        defaultColWidth: Math.round(100 * zoom),
         allowInsertRow: false,
         allowInsertColumn: false,
         allowDeleteRow: false,
@@ -1078,12 +1110,21 @@ function rebuild(): void {
       rebuilding = false;
     }
   }, 0);
-  // jss 懒加载只渲染可视区域，滚动后补标记超出使用区域的暗色单元格；
-  // 同时修正懒加载窗口切换时的滚动位置跳变
+  // jss 只渲染当前页的可视区域，滚动后补标记超出使用区域的暗色单元格
   scrollEl = element.querySelector<HTMLElement>('.jss_content');
-  lazyScrollEnabled = view.rows > 100;
-  lazyScrollState = null;
-  scrollEl?.addEventListener('scroll', handleContentScroll, { passive: true });
+  scrollEl?.addEventListener('scroll', scheduleMarkOutside, { passive: true });
+  lastBuiltZoom = zoom;
+  if (previousScroll && scrollEl) {
+    const ratio = zoom / (previousScroll.zoom || 1);
+    const applyScroll = () => {
+      if (!scrollEl || token !== rebuildToken) return;
+      scrollEl.scrollLeft = previousScroll.left * ratio;
+      scrollEl.scrollTop = previousScroll.top * ratio;
+      scheduleMarkOutside();
+    };
+    applyScroll();
+    window.requestAnimationFrame(applyScroll);
+  }
   scheduleMarkOutside();
 }
 
@@ -1097,8 +1138,12 @@ watch(
 watch(
   () => store.zoom,
   () => {
-    // 缩放改变可视逻辑宽度：缩小补列，放大收回多余的预显示列
-    void nextTick(() => syncColumnsForViewport());
+    // 不再使用 CSS zoom（它会破坏粘性表头绘制），列宽/行高/字号需要按新比例重建；
+    // 拖动缩放滑杆时做少量防抖，避免每一格都重建。
+    window.clearTimeout(zoomTimer);
+    zoomTimer = window.setTimeout(() => {
+      if (mounted) rebuild();
+    }, 60);
   },
 );
 
@@ -1112,7 +1157,12 @@ watch(
         // 忽略
       }
     }
-    void nextTick(() => window.requestAnimationFrame(applyFindHit));
+    void nextTick(() =>
+      window.requestAnimationFrame(() => {
+        const td = applyFindHit();
+        if (hit) scrollCellIntoView(td);
+      }),
+    );
   },
   { deep: true },
 );
@@ -1125,6 +1175,10 @@ watch(
       const pageSize = Number(instance.options?.pagination) || 0;
       if (pageSize > 0) instance.page(Math.floor(focus.row / pageSize));
       instance.updateSelectionFromCoords(focus.col, focus.row, focus.col, focus.row);
+      const td = hostRef.value?.querySelector<HTMLElement>(
+        `tbody td[data-x="${focus.col}"][data-y="${focus.row}"]`,
+      );
+      scrollCellIntoView(td ?? null);
     } catch {
       // 忽略非关键的选择失败
     }
@@ -1144,6 +1198,43 @@ watch(
  * 这里把正在编辑的 input 原地换成同样是编辑器子节点的 textarea（保留 onblur，提交逻辑不变），
  * 并在光标处插入换行，同时阻止 jss 的默认提交。
  */
+/**
+ * 双击填充柄：jspreadsheet 自带的实现会一直填到表格最后一行（包含预显示的空白行），
+ * 与 Excel 不符。这里在捕获阶段接管，只填到相邻列连续数据的末尾。
+ */
+function onGridDblClickCapture(event: MouseEvent): void {
+  const target = event.target as HTMLElement | null;
+  if (!target?.closest('.jss_corner')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (rebuilding || !store.canEdit) return;
+  const sheet = store.activeSheet;
+  const sel = store.selection;
+  if (!sheet || !sel || sel.kind !== 'cell') return;
+  const dims = gridDims();
+  const rect = {
+    left: Math.min(sel.x1, sel.x2),
+    right: Math.max(sel.x1, sel.x2),
+    top: Math.min(sel.y1, sel.y2),
+    bottom: Math.max(sel.y1, sel.y2),
+  };
+  // Excel 会参考紧贴填充区域左右两侧的列；两侧都有时取更长的连续区域
+  const neighborCols: number[] = [];
+  if (rect.left - 1 >= 0) neighborCols.push(rect.left - 1);
+  if (rect.right + 1 < dims.cols) neighborCols.push(rect.right + 1);
+  if (!neighborCols.length) return;
+  const hasContent = (viewRow: number, col: number): boolean => {
+    const modelRow = modelRowAt(sheet, viewRow);
+    if (modelRow < 0) return false;
+    const cell = getCell(sheet, modelRow, col);
+    return !!cell && (cell.f != null || (cell.v != null && cell.v !== ''));
+  };
+  const end = adjacentFillEndRow(hasContent, neighborCols, rect.bottom + 1, dims.rows - 1);
+  if (end == null) return;
+  const error = store.autoFillDown(end);
+  if (error) message.warning(error);
+}
+
 function onGridKeyDownCapture(event: KeyboardEvent): void {
   const isEnter = event.key === 'Enter' || event.code === 'Enter';
   // Alt/Option+Enter 是 Excel 的换行键；同时接受 Shift+Enter，方便不同习惯
@@ -1199,6 +1290,7 @@ onMounted(() => {
   wrapRef.value?.addEventListener('wheel', onZoomWheel, { passive: false });
   wrapRef.value?.addEventListener('mousedown', onGridMouseDownCapture, true);
   wrapRef.value?.addEventListener('contextmenu', onGridContextMenu, true);
+  wrapRef.value?.addEventListener('dblclick', onGridDblClickCapture, true);
   wrapRef.value?.addEventListener('keydown', onGridKeyDownCapture, true);
   document.addEventListener('mousedown', onDocumentMouseDown, true);
   document.addEventListener('mousemove', onGridMouseMove, true);
@@ -1223,6 +1315,7 @@ onBeforeUnmount(() => {
   wrapRef.value?.removeEventListener('wheel', onZoomWheel);
   wrapRef.value?.removeEventListener('mousedown', onGridMouseDownCapture, true);
   wrapRef.value?.removeEventListener('contextmenu', onGridContextMenu, true);
+  wrapRef.value?.removeEventListener('dblclick', onGridDblClickCapture, true);
   wrapRef.value?.removeEventListener('keydown', onGridKeyDownCapture, true);
   document.removeEventListener('mousedown', onDocumentMouseDown, true);
   document.removeEventListener('mousemove', onGridMouseMove, true);
@@ -1245,7 +1338,7 @@ onBeforeUnmount(() => {
       ref="hostRef"
       class="grid-host"
       :class="{ 'grid-host--no-lines': !store.showGridlines, 'grid-host--painter': !!store.formatPainter }"
-      :style="{ zoom: store.zoom }"
+      :style="{ '--qs-grid-zoom': store.zoom }"
     />
     <div
       v-if="menu.show"

@@ -71,7 +71,7 @@ async function confirm(): Promise<void> {
         @keydown.enter.prevent="confirm"
       />
       <div class="rename-hint">
-        扩展名保持不变；未保存的文档只修改建议文件名，不写入磁盘。
+        未保存的文档可以连扩展名一起修改（如改为 .xls 会同步建议格式）；已保存文件扩展名保持不变，需要转换格式请使用「另存为」。
       </div>
       <div v-if="error" class="rename-error">{{ error }}</div>
     </div>

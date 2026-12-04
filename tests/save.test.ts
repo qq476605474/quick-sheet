@@ -103,14 +103,15 @@ describe('路径工具', () => {
     expect(ensureExtension('/tmp/a', 'xlsx')).toBe('/tmp/a.xlsx');
   });
 
-  it('xls 另存为同目录 .xlsx，xlsx 原位保存', () => {
+  it('xls 原位保存到自身，xlsx 原位保存，forceXlsx 强制改扩展名', () => {
     const sheet = createSheet('Sheet1');
     const xls = makeWorkbook(sheet, {
       filePath: '/data/legacy.xls',
       fileName: 'legacy.xls',
       format: 'xls',
     });
-    expect(suggestedSavePath(xls, false)).toBe('/data/legacy.xlsx');
+    expect(suggestedSavePath(xls, false)).toBe('/data/legacy.xls');
+    expect(suggestedSavePath(xls, true)).toBe('/data/legacy.xlsx');
     const xlsx = makeWorkbook(sheet, {
       filePath: '/data/book.xlsx',
       fileName: 'book.xlsx',
