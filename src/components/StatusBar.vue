@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useAppStore } from '../stores/app';
+import { modKey } from '../lib/platform';
 import { cellName } from '../lib/utils';
 
 const store = useAppStore();
@@ -106,7 +107,7 @@ function onZoomSlider(event: Event): void {
     </span>
     <span class="status-bar__meta">{{ fileMeta }}</span>
     <span class="status-bar__spacer" style="flex: 1" />
-    <div class="status-zoom" title="缩放（按住 ⌘/Ctrl 滚动滚轮，或 ⌘+ / ⌘- / ⌘0）">
+    <div class="status-zoom" :title="`缩放（按住 ${modKey} 滚动滚轮，或 ${modKey}+ / ${modKey}- / ${modKey}0）`">
       <button type="button" class="status-zoom__btn" title="缩小" @click="store.zoomOut()">−</button>
       <input
         class="status-zoom__slider"

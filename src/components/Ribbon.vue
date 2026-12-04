@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { NButton, NDropdown, NPopover, NSelect, useMessage, type DropdownOption } from 'naive-ui';
 import { useAppStore } from '../stores/app';
+import { modKey } from '../lib/platform';
 import { NUMBER_FORMAT_PRESETS, formatDisplayName } from '../lib/format/formatPresets';
 
 const emit = defineEmits<{
@@ -478,7 +479,7 @@ const viewCount = computed(() => {
         <button
           type="button"
           class="ribbon__quick-btn"
-          title="保存 (⌘S)"
+          :title="`保存 (${modKey}+S)`"
           :disabled="!canEdit || store.saving"
           @click="emit('save')"
         >
@@ -487,7 +488,7 @@ const viewCount = computed(() => {
         <button
           type="button"
           class="ribbon__quick-btn"
-          title="撤销 (⌘Z)"
+          :title="`撤销 (${modKey}+Z)`"
           :disabled="!canEdit || store.undoCount === 0"
           @click="store.undo()"
         >
@@ -496,7 +497,7 @@ const viewCount = computed(() => {
         <button
           type="button"
           class="ribbon__quick-btn"
-          title="重做 (⇧⌘Z)"
+          :title="`重做 (${modKey}+Shift+Z)`"
           :disabled="!canEdit || store.redoCount === 0"
           @click="store.redo()"
         >
@@ -525,7 +526,7 @@ const viewCount = computed(() => {
             <button
               type="button"
               class="ribbon__btn ribbon__btn--small"
-              title="剪切 (⌘X)"
+              :title="`剪切 (${modKey}+X)`"
               :disabled="!editable"
               @click="onCut()"
             >
@@ -534,7 +535,7 @@ const viewCount = computed(() => {
             <button
               type="button"
               class="ribbon__btn ribbon__btn--small"
-              title="复制 (⌘C)"
+              :title="`复制 (${modKey}+C)`"
               :disabled="!editable"
               @click="warn(store.copySelection())"
             >
@@ -579,9 +580,9 @@ const viewCount = computed(() => {
             <button type="button" class="ribbon__btn ribbon__btn--icon" title="减小字号" :disabled="!editable" @click="store.adjustFontSize(-1)">A⁻</button>
           </div>
           <div class="ribbon__row">
-            <button type="button" class="ribbon__btn ribbon__btn--icon" :class="{ 'ribbon__btn--on': store.activeStyle.bold }" title="加粗 (⌘B)" :disabled="!editable" @click="store.toggleStyleFacet('bold')"><b>B</b></button>
-            <button type="button" class="ribbon__btn ribbon__btn--icon" :class="{ 'ribbon__btn--on': store.activeStyle.italic }" title="斜体 (⌘I)" :disabled="!editable" @click="store.toggleStyleFacet('italic')"><i>I</i></button>
-            <button type="button" class="ribbon__btn ribbon__btn--icon" :class="{ 'ribbon__btn--on': store.activeStyle.underline }" title="下划线 (⌘U)" :disabled="!editable" @click="store.toggleStyleFacet('underline')"><u>U</u></button>
+            <button type="button" class="ribbon__btn ribbon__btn--icon" :class="{ 'ribbon__btn--on': store.activeStyle.bold }" :title="`加粗 (${modKey}+B)`" :disabled="!editable" @click="store.toggleStyleFacet('bold')"><b>B</b></button>
+            <button type="button" class="ribbon__btn ribbon__btn--icon" :class="{ 'ribbon__btn--on': store.activeStyle.italic }" :title="`斜体 (${modKey}+I)`" :disabled="!editable" @click="store.toggleStyleFacet('italic')"><i>I</i></button>
+            <button type="button" class="ribbon__btn ribbon__btn--icon" :class="{ 'ribbon__btn--on': store.activeStyle.underline }" :title="`下划线 (${modKey}+U)`" :disabled="!editable" @click="store.toggleStyleFacet('underline')"><u>U</u></button>
             <button type="button" class="ribbon__btn ribbon__btn--icon" :class="{ 'ribbon__btn--on': store.activeStyle.strike }" title="删除线" :disabled="!editable" @click="store.toggleStyleFacet('strike')"><s>S</s></button>
             <n-dropdown trigger="click" :options="BORDER_OPTIONS" :disabled="!editable" @select="onBorderSelect">
               <button type="button" class="ribbon__btn ribbon__btn--icon" title="边框" :disabled="!editable">框</button>
@@ -817,7 +818,7 @@ const viewCount = computed(() => {
               :class="{ 'ribbon__btn--on': props.findActive }"
               :aria-pressed="props.findActive"
               :disabled="!canEdit"
-              title="查找 (⌘F)"
+              :title="`查找 (${modKey}+F)`"
               @click="emit('find')"
             >查找</button>
             <button type="button" class="ribbon__btn" :disabled="!canEdit" title="转到名称框" @click="focusAddressBox">转到</button>

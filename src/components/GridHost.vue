@@ -4,6 +4,7 @@ import jspreadsheet from 'jspreadsheet-ce';
 import jSuites from 'jsuites';
 import { useMessage } from 'naive-ui';
 import { useAppStore } from '../stores/app';
+import { modKey } from '../lib/platform';
 import { buildView, modelRowAt } from '../lib/model/view';
 import { adjacentFillEndRow } from '../lib/model/autofill';
 import { displayForCell } from '../lib/format';
@@ -727,9 +728,9 @@ const menuOptions = computed<MenuItem[]>(() => {
   const hasClip = store.clipboardState.hasData;
   const role = menu.value.role;
   const items: MenuItem[] = [
-    { key: 'cut', label: '剪切', shortcut: '⌘X', disabled: !editable },
-    { key: 'copy', label: '复制', shortcut: '⌘C' },
-    { key: 'paste', label: '粘贴', shortcut: '⌘V', disabled: !editable || !hasClip },
+    { key: 'cut', label: '剪切', shortcut: `${modKey}X`, disabled: !editable },
+    { key: 'copy', label: '复制', shortcut: `${modKey}C` },
+    { key: 'paste', label: '粘贴', shortcut: `${modKey}V`, disabled: !editable || !hasClip },
     { key: 'paste-special', label: '选择性粘贴…', disabled: !editable || !hasClip },
     { divider: true },
   ];
@@ -771,7 +772,7 @@ const menuOptions = computed<MenuItem[]>(() => {
       { key: 'filter-quick', label: '按所选值筛选' },
       { key: 'filter-clear', label: '清除筛选', disabled: !store.viewActive },
       { divider: true },
-      { key: 'format-cells', label: '设置单元格格式…', shortcut: '⌘1', disabled: !editable },
+      { key: 'format-cells', label: '设置单元格格式…', shortcut: `${modKey}1`, disabled: !editable },
       { key: 'row-height', label: '行高…', disabled: !editable },
       { key: 'col-width', label: '列宽…', disabled: !editable },
     );

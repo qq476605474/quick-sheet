@@ -374,6 +374,13 @@ function onGlobalKeydown(event: KeyboardEvent): void {
     toggleFind();
     return;
   }
+  if (key === 'b' || key === 'i' || key === 'u') {
+    if (anyDialogOpen.value || isEditingTarget(event.target)) return;
+    if (!store.workbook || !store.selection || !store.canEdit) return;
+    event.preventDefault();
+    store.toggleStyleFacet(key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'underline');
+    return;
+  }
   if ((key === '=' || key === '+') && !event.shiftKey && !isEditingTarget(event.target)) {
     if (!store.workbook) return;
     event.preventDefault();
@@ -581,6 +588,7 @@ onBeforeUnmount(() => {
   <div class="app-shell">
     <StartPage
       v-if="!store.workbook"
+      @new="handleNew"
       @open="handleOpen"
       @open-path="openPath"
       @forget="store.forgetRecent"

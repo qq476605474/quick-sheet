@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useAppStore } from '../stores/app';
+import { modKey } from '../lib/platform';
 
 const store = useAppStore();
 
@@ -106,7 +107,7 @@ onBeforeUnmount(() => {
           ×
         </span>
       </button>
-      <button class="doc-tab__new" type="button" title="新建工作簿 (⌘N)" @click="emit('new')">
+      <button class="doc-tab__new" type="button" :title="`新建工作簿 (${modKey}+N)`" @click="emit('new')">
         +
       </button>
     </div>

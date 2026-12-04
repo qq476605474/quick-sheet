@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { NButton, NModal, NTag, useMessage } from 'naive-ui';
 import { appVersion, isTauri, openExternal } from '../lib/bridge';
+import { modKey } from '../lib/platform';
 import { useUpdater } from '../lib/updater';
 
 const props = defineProps<{ show: boolean }>();
@@ -46,20 +47,23 @@ function showUpdate(): void {
   emit('update:show', false);
 }
 
-const shortcuts = [
-  ['⌘ / Ctrl + N', '新建文档'],
-  ['⌘ / Ctrl + O', '打开文件'],
-  ['⌘ / Ctrl + S', '保存'],
-  ['⌘ / Ctrl + Shift + S', '另存为'],
-  ['⌘ / Ctrl + W', '关闭当前文档'],
-  ['⌘ / Ctrl + Z', '撤销'],
-  ['⌘ / Ctrl + Shift + Z', '重做'],
-  ['⌘ / Ctrl + F', '查找 / 收起查找'],
-  ['⌘ / Ctrl + 1', '设置单元格格式'],
-  ['⌘ / Ctrl + + / -', '放大 / 缩小'],
-  ['⌘ / Ctrl + 0', '恢复 100%'],
-  ['⌘ / Ctrl + 滚轮', '以指针为中心缩放'],
-];
+const shortcuts = computed(() => {
+  const mod = modKey;
+  return [
+    [`${mod} + N`, '新建文档'],
+    [`${mod} + O`, '打开文件'],
+    [`${mod} + S`, '保存'],
+    [`${mod} + Shift + S`, '另存为'],
+    [`${mod} + W`, '关闭当前文档'],
+    [`${mod} + Z`, '撤销'],
+    [`${mod} + Shift + Z`, '重做'],
+    [`${mod} + F`, '查找 / 收起查找'],
+    [`${mod} + 1`, '设置单元格格式'],
+    [`${mod} + + / -`, '放大 / 缩小'],
+    [`${mod} + 0`, '恢复 100%'],
+    [`${mod} + 滚轮`, '以指针为中心缩放'],
+  ];
+});
 
 const GITHUB_AUTHOR = 'https://github.com/qq476605474';
 const GITHUB_REPO = 'https://github.com/qq476605474/quick-sheet';
@@ -134,7 +138,7 @@ const BILIBILI = 'https://space.bilibili.com/29222259';
         <h3 class="start-section__title">主要功能</h3>
         <ul class="about-list">
           <li>单窗口多文档标签：同时打开多个表格，支持新建、切换、关闭、关闭全部与文件重命名。</li>
-          <li>单元格编辑、复制/剪切/粘贴、选择性粘贴、撤销/重做，以及带命中高亮的查找（⌘F）。</li>
+          <li>单元格编辑、复制/剪切/粘贴、选择性粘贴、撤销/重做，以及带命中高亮的查找（{{ modKey }}+F）。</li>
           <li>字体、填充、四边边框、对齐、数字格式、合并单元格、格式刷和清除格式。</li>
           <li>插入/删除行列与单元格、调整行高列宽；工作表可新建、重命名、移动、复制、隐藏和保护。</li>
           <li>排序与筛选只影响查看，保存时保持原行顺序与全部内容。</li>

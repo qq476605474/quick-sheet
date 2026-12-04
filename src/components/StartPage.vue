@@ -5,6 +5,7 @@ import logoUrl from '../assets/logo.png';
 
 const store = useAppStore();
 const emit = defineEmits<{
+  new: [];
   open: [];
   'open-path': [path: string];
   forget: [path: string];
@@ -22,6 +23,7 @@ const emit = defineEmits<{
       </div>
 
       <div class="start-actions">
+        <n-button size="large" @click="emit('new')">新建空白表格</n-button>
         <n-button type="primary" size="large" @click="emit('open')">打开表格文件</n-button>
         <span class="start-hint">或把文件拖到窗口中</span>
       </div>
