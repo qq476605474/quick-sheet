@@ -15,8 +15,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 三个平台的任务会并发上传资产；如果各自去创建 release，就会并发创建出多个同 tag 的
+  # draft（macOS/Windows 与 Linux 的资产被拆到两个 release 里，latest.json 也各写各的）。
+  # 先由单独的任务创建唯一 draft，后面的 tauri-action 只会往这个 draft 里追加资产并合并 latest.json。
+  prepare-release:
+    name: Prepare draft release
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create draft release if missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Draft release $GITHUB_REF_NAME already exists."
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --draft \
+              --title "QuickSheet v${GITHUB_REF_NAME#v}" \
+              --notes "QuickSheet / 轻表 v${GITHUB_REF_NAME#v}"
+          fi
+
   build:
     name: ${{ matrix.name }}
+    needs: prepare-release
+    # 非 tag 构建时 prepare-release 被跳过，仍要继续跑三端构建
+    if: needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped'
     strategy:
       fail-fast: false
       matrix:
